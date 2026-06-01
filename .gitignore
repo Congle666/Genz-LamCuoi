@@ -1,0 +1,53 @@
+# Environment
+.env
+.env.local
+.env.*.local
+.env.test
+
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/bin/
+/dist/
+genz-lamcuoi
+genz-lamcuoi.exe
+
+# Test binaries
+*.test
+*.out
+
+# Go workspace
+go.work
+go.work.sum
+.gocache/
+
+# Local AI/tooling config
+.claude/
+
+# Vendor (we use modules)
+vendor/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temp
+tmp/
+*.log
+
+# Frontend (web/)
+web/node_modules/
+web/dist/
+web/.vite/
+web/coverage/
+web/*.local
+web/.env
