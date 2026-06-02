@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -9,7 +11,24 @@ import (
 	"github.com/genz/lamcuoi/internal/dto"
 	"github.com/genz/lamcuoi/internal/models"
 	"github.com/genz/lamcuoi/internal/utils"
+	"github.com/genz/lamcuoi/internal/ws"
 )
+
+// broadcastServiceChanged báo mọi client (admin) rằng danh sách dịch vụ đã đổi → tự cập nhật.
+func broadcastServiceChanged() {
+	if payload, err := json.Marshal(gin.H{"type": "service_changed"}); err == nil {
+		ws.Default.Broadcast(payload)
+	}
+}
+
+// validImageURL chỉ cho phép ảnh upload nội bộ (/api/uploads/...) hoặc URL http(s).
+// Chống lưu chuỗi tùy ý (vd javascript:) rồi render ở trang public.
+func validImageURL(s string) bool {
+	if s == "" {
+		return true
+	}
+	return strings.HasPrefix(s, "/api/uploads/") || strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+}
 
 type ServiceHandler struct {
 	DB *gorm.DB
@@ -84,6 +103,10 @@ func (h *ServiceHandler) Create(c *gin.Context) {
 		utils.ValidationError(c, err.Error())
 		return
 	}
+	if !validImageURL(req.ImageURL) {
+		utils.ValidationError(c, "ảnh không hợp lệ (chỉ nhận ảnh upload hoặc URL http/https)")
+		return
+	}
 	s := models.Service{
 		Name:        req.Name,
 		Description: req.Description,
@@ -96,6 +119,7 @@ func (h *ServiceHandler) Create(c *gin.Context) {
 		utils.InternalError(c, "could not create service")
 		return
 	}
+	broadcastServiceChanged()
 	utils.Created(c, s)
 }
 
@@ -116,6 +140,10 @@ func (h *ServiceHandler) Update(c *gin.Context) {
 		utils.ValidationError(c, err.Error())
 		return
 	}
+	if !validImageURL(req.ImageURL) {
+		utils.ValidationError(c, "ảnh không hợp lệ (chỉ nhận ảnh upload hoặc URL http/https)")
+		return
+	}
 
 	if err := h.DB.Model(&s).Updates(map[string]interface{}{
 		"name":        req.Name,
@@ -128,6 +156,7 @@ func (h *ServiceHandler) Update(c *gin.Context) {
 		utils.InternalError(c, "could not update service")
 		return
 	}
+	broadcastServiceChanged()
 	utils.OK(c, s)
 }
 
@@ -142,5 +171,6 @@ func (h *ServiceHandler) Delete(c *gin.Context) {
 		utils.NotFound(c, "service not found")
 		return
 	}
+	broadcastServiceChanged()
 	utils.OK(c, gin.H{"message": "service deleted", "id": id})
 }

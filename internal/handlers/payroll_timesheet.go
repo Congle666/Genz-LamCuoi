@@ -218,6 +218,27 @@ func (h *TimesheetHandler) Create(c *gin.Context) {
 		utils.InternalError(c, err.Error())
 		return
 	}
+
+	// Thông báo: không bỏ lỡ ca mới.
+	refID := ts.ID
+	ownerName := userName(h.DB, targetUserID)
+	dateStr := ts.WorkDate.Format("02/01/2006")
+	timeStr := ts.ClockIn.Format("15:04") + "-" + ts.ClockOut.Format("15:04")
+	if ts.Status == models.TimesheetStatusPending {
+		// Staff tự chấm → báo leader của team + admin.
+		msg := fmt.Sprintf("%s chấm công %s (%s)", ownerName, dateStr, timeStr)
+		if lid := teamLeaderID(h.DB, teamID); lid != nil {
+			createNotifications(h.DB, []uint{*lid}, uid, models.NotifTimesheetSubmitted, "Có chấm công mới chờ duyệt", msg, "/staff/timesheet?tab=team", &refID)
+		}
+		createNotifications(h.DB, adminUserIDs(h.DB), uid, models.NotifTimesheetSubmitted, "Có chấm công mới chờ duyệt", msg, "/admin/attendance", &refID)
+	} else if ts.Status == models.TimesheetStatusLeaderApproved {
+		// Leader chấm hộ member → báo admin verify + báo chính member.
+		createNotifications(h.DB, adminUserIDs(h.DB), uid, models.NotifTimesheetNeedsVerify,
+			"Có timesheet cần verify", fmt.Sprintf("%s (leader chấm hộ) %s (%s)", ownerName, dateStr, timeStr), "/admin/attendance", &refID)
+		createNotifications(h.DB, []uint{targetUserID}, uid, models.NotifTimesheetSubmitted,
+			"Leader đã chấm công hộ bạn", fmt.Sprintf("Ca %s (%s) đã được tạo", dateStr, timeStr), "/staff/timesheet", &refID)
+	}
+
 	utils.Created(c, ts)
 }
 
@@ -406,14 +427,9 @@ func (h *TimesheetHandler) Update(c *gin.Context) {
 	ts.TeamID = teamID
 	ts.Note = req.Note
 
-	// If pending → reset to pending after edit; if approved → keep approved but recompute
-	// (typically leader edit would recompute too)
-	manualOT := req.HoursOT
-	if manualOT == nil {
-		existingOT := ts.HoursOT
-		manualOT = &existingOT
-	}
-	computeFieldsWithManualOT(&ts, &profile, manualOT)
+	// OT tính lại từ giờ mới khi không gửi hours_ot; có hours_ot → override tay.
+	// (Khớp Create: omit → auto theo giờ thực, không giữ OT cũ.)
+	computeFieldsWithManualOT(&ts, &profile, req.HoursOT)
 
 	if err := h.DB.Save(&ts).Error; err != nil {
 		utils.InternalError(c, err.Error())
@@ -453,34 +469,34 @@ func (h *TimesheetHandler) Delete(c *gin.Context) {
 }
 
 // PUT /api/leader/timesheets/:id/approve
-func (h *TimesheetHandler) Approve(c *gin.Context) {
-	uid := utils.CurrentUserID(c)
-	role := utils.CurrentRole(c)
+// apError mang status HTTP + message để vừa map cho single approve, vừa ghi lý do cho bulk.
+type apError struct {
+	status int
+	msg    string
+}
 
+// approveOne duyệt 1 timesheet (authz + chuyển trạng thái + recompute + notification).
+// Dùng chung cho Approve (single) và BulkApprove. Leader: pending→leader_approved;
+// admin: pending|leader_approved→approved.
+func (h *TimesheetHandler) approveOne(uid uint, role string, tsID uint) (*models.Timesheet, *apError) {
 	var ts models.Timesheet
-	if err := h.DB.First(&ts, c.Param("id")).Error; err != nil {
-		utils.NotFound(c, "timesheet not found")
-		return
+	if err := h.DB.First(&ts, tsID).Error; err != nil {
+		return nil, &apError{404, "timesheet not found"}
 	}
 
-	// Authorization: leader of team, or admin
 	if role != models.RoleAdmin {
 		if ts.TeamID == nil {
-			utils.Forbidden(c, "timesheet không thuộc team")
-			return
+			return nil, &apError{403, "timesheet không thuộc team"}
 		}
 		var team models.Team
 		if err := h.DB.First(&team, *ts.TeamID).Error; err != nil || team.LeaderUserID == nil || *team.LeaderUserID != uid {
-			utils.Forbidden(c, "không phải leader của team này")
-			return
+			return nil, &apError{403, "không phải leader của team này"}
 		}
 		if ts.Status != models.TimesheetStatusPending {
-			utils.ValidationError(c, "leader chỉ duyệt timesheet đang chờ duyệt")
-			return
+			return nil, &apError{422, "leader chỉ duyệt timesheet đang chờ duyệt"}
 		}
 	} else if ts.Status != models.TimesheetStatusPending && ts.Status != models.TimesheetStatusLeaderApproved {
-		utils.ValidationError(c, "admin chỉ verify timesheet đang chờ duyệt")
-		return
+		return nil, &apError{422, "admin chỉ verify timesheet đang chờ duyệt"}
 	}
 
 	now := time.Now()
@@ -493,17 +509,87 @@ func (h *TimesheetHandler) Approve(c *gin.Context) {
 	ts.ApprovedAt = &now
 	ts.RejectionReason = ""
 
-	// Recompute (in case rate changed)
+	// Recompute (in case rate changed). Thiếu hồ sơ → KHÔNG ghi đè lương về 0.
 	var profile models.StaffProfile
-	h.DB.Where("user_id = ?", ts.UserID).First(&profile)
+	if err := h.DB.Where("user_id = ?", ts.UserID).First(&profile).Error; err != nil {
+		return nil, &apError{422, "staff profile không tồn tại — không thể tính lương"}
+	}
 	manualOT := ts.HoursOT
 	computeFieldsWithManualOT(&ts, &profile, &manualOT)
 
 	if err := h.DB.Save(&ts).Error; err != nil {
-		utils.InternalError(c, err.Error())
+		return nil, &apError{500, err.Error()}
+	}
+
+	// Thông báo theo bước duyệt.
+	refID := ts.ID
+	dateStr := ts.WorkDate.Format("02/01/2006")
+	if ts.Status == models.TimesheetStatusApproved {
+		createNotifications(h.DB, []uint{ts.UserID}, uid, models.NotifTimesheetApproved,
+			"Timesheet đã được duyệt", fmt.Sprintf("Ca ngày %s của bạn đã được duyệt.", dateStr), "/staff/timesheet", &refID)
+	} else if ts.Status == models.TimesheetStatusLeaderApproved {
+		createNotifications(h.DB, adminUserIDs(h.DB), uid, models.NotifTimesheetNeedsVerify,
+			"Có timesheet cần verify", fmt.Sprintf("Ca ngày %s của %s đã được leader duyệt.", dateStr, userName(h.DB, ts.UserID)), "/admin/attendance", &refID)
+	}
+
+	return &ts, nil
+}
+
+// PUT /api/leader/timesheets/:id/approve
+func (h *TimesheetHandler) Approve(c *gin.Context) {
+	uid := utils.CurrentUserID(c)
+	role := utils.CurrentRole(c)
+	var id uint
+	if _, err := utils.ParseUint(c.Param("id"), &id); err != nil {
+		utils.ValidationError(c, "invalid id")
+		return
+	}
+	ts, apErr := h.approveOne(uid, role, id)
+	if apErr != nil {
+		switch apErr.status {
+		case 404:
+			utils.NotFound(c, apErr.msg)
+		case 403:
+			utils.Forbidden(c, apErr.msg)
+		case 422:
+			utils.ValidationError(c, apErr.msg)
+		default:
+			utils.InternalError(c, apErr.msg)
+		}
 		return
 	}
 	utils.OK(c, ts)
+}
+
+// POST /api/approvals/bulk-approve — duyệt nhiều ca cùng lúc.
+// Mỗi ca tự kiểm authz (leader chỉ duyệt ca team mình); ca lỗi vào failed, không chặn cả lô.
+func (h *TimesheetHandler) BulkApprove(c *gin.Context) {
+	uid := utils.CurrentUserID(c)
+	role := utils.CurrentRole(c)
+
+	var req struct {
+		IDs []uint `json:"ids" binding:"required,min=1,max=500"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.ValidationError(c, err.Error())
+		return
+	}
+
+	approved := 0
+	failed := make([]gin.H, 0)
+	seen := make(map[uint]bool, len(req.IDs))
+	for _, id := range req.IDs {
+		if seen[id] {
+			continue // bỏ id trùng → tránh báo failed giả
+		}
+		seen[id] = true
+		if _, apErr := h.approveOne(uid, role, id); apErr != nil {
+			failed = append(failed, gin.H{"id": id, "error": apErr.msg})
+		} else {
+			approved++
+		}
+	}
+	utils.OK(c, gin.H{"approved": approved, "failed": failed})
 }
 
 // PUT /api/leader/timesheets/:id/reject
@@ -552,6 +638,12 @@ func (h *TimesheetHandler) Reject(c *gin.Context) {
 		utils.InternalError(c, err.Error())
 		return
 	}
+
+	// Thông báo cho owner kèm lý do.
+	refID := ts.ID
+	createNotifications(h.DB, []uint{ts.UserID}, uid, models.NotifTimesheetRejected,
+		"Timesheet bị từ chối", fmt.Sprintf("Ca ngày %s bị từ chối: %s", ts.WorkDate.Format("02/01/2006"), req.Reason), "/staff/timesheet", &refID)
+
 	utils.OK(c, ts)
 }
 
@@ -607,17 +699,23 @@ func (h *TimesheetHandler) PayrollSummary(c *gin.Context) {
 		}
 	}
 
-	// Profile
-	var profile models.StaffProfile
-	h.DB.Preload("User").Where("user_id = ?", targetUserID).First(&profile)
+	out := computePayrollSummary(h.DB, targetUserID, from, to)
+	utils.OK(c, out)
+}
 
-	// Fetch timesheets in period
+// computePayrollSummary tính bảng lương 1 user trong khoảng [from, to].
+// Dùng chung cho staff PayrollSummary + admin overview/payout snapshot.
+// Lương gross chỉ tính trên timesheet approved; net = gross + income - expense.
+func computePayrollSummary(db *gorm.DB, userID uint, from, to time.Time) dto.PayrollSummary {
+	var profile models.StaffProfile
+	db.Preload("User").Where("user_id = ?", userID).First(&profile)
+
 	var sheets []models.Timesheet
-	h.DB.Where("user_id = ? AND work_date >= ? AND work_date <= ?", targetUserID, from, to).
+	db.Where("user_id = ? AND work_date >= ? AND work_date <= ?", userID, from, to).
 		Order("work_date ASC").Find(&sheets)
 
 	out := dto.PayrollSummary{
-		UserID:       targetUserID,
+		UserID:       userID,
 		UserName:     profile.User.Name,
 		HourlyRate:   profile.HourlyRate,
 		OTMultiplier: profile.OTMultiplier,
@@ -627,7 +725,7 @@ func (h *TimesheetHandler) PayrollSummary(c *gin.Context) {
 	}
 
 	for _, ts := range sheets {
-		item := dto.PayrollDayItem{
+		out.Breakdown = append(out.Breakdown, dto.PayrollDayItem{
 			Date:         ts.WorkDate.Format("2006-01-02"),
 			ClockIn:      ts.ClockIn.Format(time.RFC3339),
 			ClockOut:     ts.ClockOut.Format(time.RFC3339),
@@ -636,8 +734,7 @@ func (h *TimesheetHandler) PayrollSummary(c *gin.Context) {
 			Salary:       ts.TotalSalary,
 			Status:       ts.Status,
 			TimesheetID:  ts.ID,
-		}
-		out.Breakdown = append(out.Breakdown, item)
+		})
 
 		if ts.Status == models.TimesheetStatusApproved {
 			out.TotalRegularHours += ts.HoursRegular
@@ -652,9 +749,8 @@ func (h *TimesheetHandler) PayrollSummary(c *gin.Context) {
 	out.OTSalary = utils.CalcSalary(0, out.TotalOTHours, profile.HourlyRate, profile.OTMultiplier)
 	out.GrossSalary = out.RegularSalary + out.OTSalary
 
-	// Expense notes in period — cộng/trừ vào lương
 	var expenses []models.ExpenseNote
-	h.DB.Where("user_id = ? AND occurred_at >= ? AND occurred_at <= ?", targetUserID, from, to).
+	db.Where("user_id = ? AND occurred_at >= ? AND occurred_at <= ?", userID, from, to).
 		Order("occurred_at ASC").Find(&expenses)
 
 	out.Expenses = make([]dto.ExpenseNoteItem, 0, len(expenses))
@@ -667,15 +763,15 @@ func (h *TimesheetHandler) PayrollSummary(c *gin.Context) {
 			OccurredAt:  e.OccurredAt.Format("2006-01-02"),
 		})
 		switch e.Type {
-		case "income":
+		case models.ExpenseTypeIncome:
 			out.TotalIncome += e.Amount
-		case "expense":
+		case models.ExpenseTypeExpense:
 			out.TotalExpense += e.Amount
 		}
 	}
 	out.NetSalary = out.GrossSalary + out.TotalIncome - out.TotalExpense
 
-	utils.OK(c, out)
+	return out
 }
 
 // ============ EXPENSE NOTES ============
@@ -727,6 +823,74 @@ func (h *TimesheetHandler) ListExpenses(c *gin.Context) {
 	var items []models.ExpenseNote
 	q.Order("occurred_at DESC").Find(&items)
 	utils.OK(c, items)
+}
+
+// ============ BANK ACCOUNT (self-service VietQR) ============
+
+// GET /api/staff/bank-account — thông tin nhận lương của chính mình.
+func (h *TimesheetHandler) GetBankAccount(c *gin.Context) {
+	uid := utils.CurrentUserID(c)
+	var profile models.StaffProfile
+	if err := h.DB.Where("user_id = ?", uid).First(&profile).Error; err != nil {
+		utils.NotFound(c, "staff profile chưa được setup — liên hệ admin")
+		return
+	}
+	utils.OK(c, dto.BankAccountResponse{
+		BankBin:         profile.BankBin,
+		BankAccountNo:   profile.BankAccountNo,
+		BankAccountName: profile.BankAccountName,
+	})
+}
+
+// GET /api/staff/profile — hồ sơ lương của chính mình (khung giờ HC + rate)
+// để frontend preview HC/OT/lương client-side khi chấm công.
+func (h *TimesheetHandler) GetMyProfile(c *gin.Context) {
+	uid := utils.CurrentUserID(c)
+	var p models.StaffProfile
+	if err := h.DB.Where("user_id = ?", uid).First(&p).Error; err != nil {
+		utils.NotFound(c, "staff profile chưa được setup — liên hệ admin")
+		return
+	}
+	utils.OK(c, dto.MyStaffProfileResponse{
+		UserID:          p.UserID,
+		TeamID:          p.TeamID,
+		HourlyRate:      p.HourlyRate,
+		OTMultiplier:    p.OTMultiplier,
+		WorkStartHour:   p.WorkStartHour,
+		WorkEndHour:     p.WorkEndHour,
+		BankBin:         p.BankBin,
+		BankAccountNo:   p.BankAccountNo,
+		BankAccountName: p.BankAccountName,
+	})
+}
+
+// PUT /api/staff/bank-account — cập nhật thông tin ngân hàng của chính mình.
+func (h *TimesheetHandler) UpdateBankAccount(c *gin.Context) {
+	uid := utils.CurrentUserID(c)
+	var req dto.BankAccountRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.ValidationError(c, err.Error())
+		return
+	}
+
+	var profile models.StaffProfile
+	if err := h.DB.Where("user_id = ?", uid).First(&profile).Error; err != nil {
+		utils.NotFound(c, "staff profile chưa được setup — liên hệ admin")
+		return
+	}
+
+	profile.BankBin = strings.TrimSpace(req.BankBin)
+	profile.BankAccountNo = strings.TrimSpace(req.BankAccountNo)
+	profile.BankAccountName = strings.ToUpper(strings.TrimSpace(req.BankAccountName))
+	if err := h.DB.Save(&profile).Error; err != nil {
+		utils.InternalError(c, err.Error())
+		return
+	}
+	utils.OK(c, dto.BankAccountResponse{
+		BankBin:         profile.BankBin,
+		BankAccountNo:   profile.BankAccountNo,
+		BankAccountName: profile.BankAccountName,
+	})
 }
 
 func (h *TimesheetHandler) DeleteExpense(c *gin.Context) {

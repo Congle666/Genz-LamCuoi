@@ -44,6 +44,9 @@ Thumbs.db
 tmp/
 *.log
 
+# Uploaded images (served at /api/uploads)
+/uploads/
+
 # Frontend (web/)
 web/node_modules/
 web/dist/

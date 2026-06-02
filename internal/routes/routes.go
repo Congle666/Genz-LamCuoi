@@ -23,6 +23,10 @@ func Register(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 	adminReviewsH := handlers.NewAdminReviewsHandler(db)
 	payrollAdminH := handlers.NewPayrollAdminHandler(db)
 	timesheetH := handlers.NewTimesheetHandler(db)
+	payoutH := handlers.NewPayoutHandler(db)
+	notifH := handlers.NewNotificationHandler(db)
+	wsH := handlers.NewWSHandler(cfg)
+	uploadH := handlers.NewUploadHandler("uploads", "/api/uploads")
 
 	api := r.Group("/api")
 
@@ -30,11 +34,18 @@ func Register(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 		utils.OK(c, gin.H{"status": "ok", "env": cfg.AppEnv})
 	})
 
+	// WebSocket realtime notifications (auth qua ?token=, không qua header JWT).
+	api.GET("/ws", wsH.Serve)
+
+	// Ảnh upload (public xem được): /api/uploads/<file>. Serve 1 file, không listing.
+	api.GET("/uploads/:name", uploadH.Serve)
+
 	// Auth (public)
 	auth := api.Group("/auth")
 	{
 		auth.POST("/register", authH.Register)
 		auth.POST("/login", authH.Login)
+		auth.POST("/google", authH.GoogleLogin)
 		auth.POST("/logout", middleware.JWT(cfg), authH.Logout)
 	}
 
@@ -70,6 +81,11 @@ func Register(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 		// Reviews - write requires auth
 		authed.POST("/services/:id/reviews", reviewH.Create)
 
+		// Notifications (mọi user đăng nhập — chỉ thấy của chính mình)
+		authed.GET("/notifications", notifH.List)
+		authed.PUT("/notifications/:id/read", notifH.MarkRead)
+		authed.PUT("/notifications/read-all", notifH.MarkAllRead)
+
 		// Admin-only routes
 		admin := authed.Group("/", middleware.AdminOnly())
 		{
@@ -77,6 +93,9 @@ func Register(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 			admin.POST("/services", serviceH.Create)
 			admin.PUT("/services/:id", serviceH.Update)
 			admin.DELETE("/services/:id", serviceH.Delete)
+
+			// Upload ảnh từ máy (dùng cho dịch vụ)
+			admin.POST("/admin/uploads", uploadH.Upload)
 
 			// Admin stats
 			admin.GET("/admin/stats/overview", adminStatsH.Overview)
@@ -110,6 +129,13 @@ func Register(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 			admin.POST("/admin/staff-profiles", payrollAdminH.UpsertStaffProfile)
 			admin.DELETE("/admin/staff-profiles/:user_id", payrollAdminH.DeleteStaffProfile)
 			admin.POST("/admin/staff-invites", payrollAdminH.CreateStaffInvite)
+
+			// HR / Payroll — Bảng tổng quát + trả lương + xuất Excel
+			admin.GET("/admin/payroll/overview", payoutH.Overview)
+			admin.GET("/admin/payroll/export", payoutH.Export)
+			admin.GET("/admin/payouts", payoutH.List)
+			admin.POST("/admin/payouts", payoutH.Create)
+			admin.DELETE("/admin/payouts/:id", payoutH.Delete)
 		}
 
 		// Payroll endpoints (cho staff/leader/admin)
@@ -126,6 +152,13 @@ func Register(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 			// Payroll
 			staffArea.GET("/payroll/summary", timesheetH.PayrollSummary)
 
+			// Hồ sơ lương của chính mình (khung giờ HC + rate cho preview)
+			staffArea.GET("/staff/profile", timesheetH.GetMyProfile)
+
+			// Thông tin nhận lương (VietQR) — self-service
+			staffArea.GET("/staff/bank-account", timesheetH.GetBankAccount)
+			staffArea.PUT("/staff/bank-account", timesheetH.UpdateBankAccount)
+
 			// Expense notes
 			staffArea.GET("/expense-notes", timesheetH.ListExpenses)
 			staffArea.POST("/expense-notes", timesheetH.CreateExpense)
@@ -138,6 +171,7 @@ func Register(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 			leaderArea.GET("/team-members", timesheetH.ListTeamMembers)
 			leaderArea.PUT("/timesheets/:id/approve", timesheetH.Approve)
 			leaderArea.PUT("/timesheets/:id/reject", timesheetH.Reject)
+			leaderArea.POST("/approvals/bulk-approve", timesheetH.BulkApprove)
 		}
 	}
 }

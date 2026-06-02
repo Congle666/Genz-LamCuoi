@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { Check, ShieldCheck, X } from "lucide-react";
@@ -21,15 +21,27 @@ const statusMeta: Record<TimesheetStatus, { label: string; tone: "warning" | "se
 
 export default function AdminAttendancePage() {
   const qc = useQueryClient();
-  const [status, setStatus] = useState<"all" | TimesheetStatus>("leader_approved");
+  // "todo" = cần admin xử lý (pending + leader_approved) — mặc định, tránh giấu ca pending.
+  const [status, setStatus] = useState<"todo" | "all" | TimesheetStatus>("todo");
   const [rejecting, setRejecting] = useState<Timesheet | null>(null);
   const [reason, setReason] = useState("");
+  const [selected, setSelected] = useState<Set<number>>(new Set());
 
+  // "todo" và "all" đều fetch tất cả rồi lọc client-side; trạng thái cụ thể lọc ở server.
+  const serverFilter = status === "todo" || status === "all" ? undefined : { status };
   const { data, isLoading } = useQuery({
     queryKey: ["admin", "timesheets", status],
-    queryFn: () => payrollApi.listTimesheets(status === "all" ? undefined : { status }),
+    queryFn: () => payrollApi.listTimesheets(serverFilter),
     refetchInterval: 5000,
   });
+
+  const rows = useMemo(() => {
+    const list = data ?? [];
+    if (status === "todo") {
+      return list.filter((t) => t.status === "pending" || t.status === "leader_approved");
+    }
+    return list;
+  }, [data, status]);
 
   const approve = useMutation({
     mutationFn: (id: number) => payrollApi.approveTimesheet(id),
@@ -53,6 +65,35 @@ export default function AdminAttendancePage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const bulkApprove = useMutation({
+    mutationFn: (ids: number[]) => payrollApi.bulkApproveTimesheets(ids),
+    onSuccess: (res) => {
+      toast.success(`Đã verify ${res.approved} ca`);
+      if (res.failed.length) toast.error(`${res.failed.length} ca không verify được`);
+      setSelected(new Set());
+      void qc.invalidateQueries({ queryKey: ["admin", "timesheets"] });
+      void qc.invalidateQueries({ queryKey: ["payroll"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  // Ca có thể verify (pending | leader_approved) → chọn được.
+  const actionableIds = useMemo(
+    () => rows.filter((r) => r.status === "pending" || r.status === "leader_approved").map((r) => r.id),
+    [rows]
+  );
+  const allSelected = actionableIds.length > 0 && actionableIds.every((id) => selected.has(id));
+  const selectedActionable = actionableIds.filter((id) => selected.has(id));
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(actionableIds));
+  const toggleOne = (id: number) =>
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  useEffect(() => setSelected(new Set()), [status]); // đổi bộ lọc → bỏ chọn
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -67,8 +108,9 @@ export default function AdminAttendancePage() {
           value={status}
           onChange={(e) => setStatus(e.target.value as "all" | TimesheetStatus)}
           options={[
+            { value: "todo", label: "Cần xử lý" },
             { value: "leader_approved", label: "Leader đã duyệt" },
-            { value: "pending", label: "Chờ leader" },
+            { value: "pending", label: "Chờ duyệt" },
             { value: "approved", label: "Admin đã verify" },
             { value: "rejected", label: "Từ chối" },
             { value: "all", label: "Tất cả" },
@@ -78,14 +120,39 @@ export default function AdminAttendancePage() {
 
       {isLoading ? (
         <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div>
-      ) : !data || data.length === 0 ? (
-        <EmptyState icon={<ShieldCheck className="h-8 w-8" />} title="Không có ca cần kiểm" description="Đổi bộ lọc để xem các trạng thái khác." />
+      ) : rows.length === 0 ? (
+        <EmptyState icon={<ShieldCheck className="h-8 w-8" />} title="Không có ca cần kiểm" description="Không có ca chờ xử lý. Đổi bộ lọc (vd 'Tất cả') để xem trạng thái khác." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-cream-200 bg-white shadow-soft dark:border-plum-700 dark:bg-plum-800">
+        <div className="space-y-3">
+          {actionableIds.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cream-200 bg-white px-4 py-2.5 shadow-soft dark:border-plum-700 dark:bg-plum-800">
+              <label className="inline-flex items-center gap-2 text-sm text-ink-700 dark:text-cream-200">
+                <input type="checkbox" checked={allSelected} onChange={toggleAll} className="h-4 w-4 accent-blush-500" />
+                Chọn tất cả ({actionableIds.length})
+                {selectedActionable.length > 0 && (
+                  <span className="text-ink-500 dark:text-cream-200/60">· đã chọn {selectedActionable.length}</span>
+                )}
+              </label>
+              <div className="flex gap-2">
+                {selectedActionable.length > 0 && (
+                  <Button size="sm" variant="outline" loading={bulkApprove.isPending} onClick={() => bulkApprove.mutate(selectedActionable)}>
+                    Verify đã chọn ({selectedActionable.length})
+                  </Button>
+                )}
+                <Button size="sm" loading={bulkApprove.isPending} onClick={() => bulkApprove.mutate(actionableIds)}>
+                  Verify tất cả ({actionableIds.length})
+                </Button>
+              </div>
+            </div>
+          )}
+          <div className="overflow-hidden rounded-lg border border-cream-200 bg-white shadow-soft dark:border-plum-700 dark:bg-plum-800">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1100px] text-sm">
+            <table className="w-full min-w-[1140px] text-sm">
               <thead className="bg-cream-50 text-left text-xs uppercase text-ink-500 dark:bg-plum-900/40 dark:text-cream-200/60">
                 <tr>
+                  <th className="px-4 py-3 w-10">
+                    <input type="checkbox" checked={allSelected} onChange={toggleAll} className="h-4 w-4 accent-blush-500" aria-label="Chọn tất cả" />
+                  </th>
                   <th className="px-4 py-3">Nhân sự</th>
                   <th className="px-4 py-3">Team</th>
                   <th className="px-4 py-3">Ngày / giờ</th>
@@ -98,11 +165,16 @@ export default function AdminAttendancePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-200 dark:divide-plum-700">
-                {data.map((ts) => {
+                {rows.map((ts) => {
                   const meta = statusMeta[ts.status];
                   const canVerify = ts.status === "pending" || ts.status === "leader_approved";
                   return (
                     <tr key={ts.id} className="hover:bg-cream-50 dark:hover:bg-plum-700/30">
+                      <td className="px-4 py-3">
+                        {canVerify && (
+                          <input type="checkbox" checked={selected.has(ts.id)} onChange={() => toggleOne(ts.id)} className="h-4 w-4 accent-blush-500" aria-label="Chọn ca" />
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         <p className="font-semibold text-ink-900 dark:text-cream-100">{ts.user?.name ?? `User #${ts.user_id}`}</p>
                         <p className="text-xs text-ink-500 dark:text-cream-200/60">{ts.user?.email}</p>
@@ -144,6 +216,7 @@ export default function AdminAttendancePage() {
                 })}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}

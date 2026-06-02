@@ -1,11 +1,17 @@
 import type {
   AdminOverview,
   AdminUserRow,
+  NotificationList,
   AuthResponse,
+  BankAccount,
+  MyStaffProfile,
   CategoryBreakdown,
   ExpenseNote,
   Favorite,
+  PayrollOverview,
   PayrollSummary,
+  Payout,
+  PeriodType,
   Project,
   ProjectDetail,
   ProjectService,
@@ -24,7 +30,7 @@ import type {
   TopService,
   User,
 } from "@/types/api";
-import { del, get, getWithMeta, post, put } from "./client";
+import { api, del, get, getWithMeta, post, put } from "./client";
 
 // ===== AUTH =====
 export const authApi = {
@@ -32,6 +38,8 @@ export const authApi = {
     post<AuthResponse>("/auth/register", body),
   login: (body: { email: string; password: string; invite_token?: string }) =>
     post<AuthResponse>("/auth/login", body),
+  google: (body: { credential: string; invite_token?: string }) =>
+    post<AuthResponse>("/auth/google", body),
   logout: () => post<{ message: string }>("/auth/logout"),
 };
 
@@ -54,6 +62,12 @@ export const servicesApi = {
   update: (id: number, body: Omit<Service, "id" | "created_at" | "updated_at">) =>
     put<Service>(`/services/${id}`, body),
   remove: (id: number) => del<{ message: string }>(`/services/${id}`),
+  uploadImage: async (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await api.post("/admin/uploads", fd, { headers: { "Content-Type": "multipart/form-data" } });
+    return res.data.data as { url: string };
+  },
 };
 
 // ===== PROJECTS =====
@@ -173,6 +187,8 @@ export const payrollApi = {
   deleteTimesheet: (id: number) => del<{ message: string }>(`/timesheets/${id}`),
   approveTimesheet: (id: number) => put<Timesheet>(`/timesheets/${id}/approve`),
   rejectTimesheet: (id: number, reason: string) => put<Timesheet>(`/timesheets/${id}/reject`, { reason }),
+  bulkApproveTimesheets: (ids: number[]) =>
+    post<{ approved: number; failed: { id: number; error: string }[] }>("/approvals/bulk-approve", { ids }),
 
   // Payroll summary
   payrollSummary: (params?: { user_id?: number; from?: string; to?: string }) =>
@@ -184,4 +200,31 @@ export const payrollApi = {
   createExpense: (body: { timesheet_id?: number | null; type: "income" | "expense"; amount: number; description?: string; occurred_at: string }) =>
     post<ExpenseNote>("/expense-notes", body),
   deleteExpense: (id: number) => del<{ message: string }>(`/expense-notes/${id}`),
+
+  // Hồ sơ lương của chính mình (khung giờ HC + rate cho preview HC/OT)
+  getMyStaffProfile: () => get<MyStaffProfile>("/staff/profile"),
+
+  // Bank account (VietQR) — self-service cho staff/leader
+  getBankAccount: () => get<BankAccount>("/staff/bank-account"),
+  updateBankAccount: (body: BankAccount) => put<BankAccount>("/staff/bank-account", body),
+
+  // Admin — bảng tổng quát + trả lương + xuất Excel
+  payrollOverview: (params: { period_type: PeriodType; from: string; to: string }) =>
+    get<PayrollOverview>("/admin/payroll/overview", params as Record<string, unknown>),
+  listPayouts: (params?: { user_id?: number; period_type?: PeriodType }) =>
+    get<Payout[]>("/admin/payouts", params as Record<string, unknown>),
+  createPayout: (body: { user_id: number; period_type: PeriodType; period_from: string; period_to: string; note?: string }) =>
+    post<Payout>("/admin/payouts", body),
+  deletePayout: (id: number) => del<{ message: string }>(`/admin/payouts/${id}`),
+  exportPayroll: async (params: { period_type: PeriodType; from: string; to: string }) => {
+    const res = await api.get("/admin/payroll/export", { params, responseType: "blob" });
+    return res.data as Blob;
+  },
+};
+
+// ===== NOTIFICATIONS =====
+export const notificationsApi = {
+  list: (limit = 30) => get<NotificationList>("/notifications", { limit }),
+  markRead: (id: number) => put<{ message: string }>(`/notifications/${id}/read`),
+  markAllRead: () => put<{ message: string }>("/notifications/read-all"),
 };

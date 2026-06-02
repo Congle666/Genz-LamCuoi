@@ -16,6 +16,7 @@ export default defineConfig({
       "/api": {
         target: "http://localhost:9090",
         changeOrigin: true,
+        ws: true, // proxy cả WebSocket (/api/ws) qua port 5173
       },
     },
   },

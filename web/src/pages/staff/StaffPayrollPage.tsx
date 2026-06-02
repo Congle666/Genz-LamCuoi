@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { formatVND, formatDate } from "@/lib/format";
+import { BankAccountCard } from "@/components/payroll/BankAccountCard";
 import type { PayrollDayItem, TimesheetStatus } from "@/types/api";
 
 type Period = "week" | "month";
@@ -346,6 +347,8 @@ export default function StaffPayrollPage() {
               )}
             </section>
 
+            <div className="space-y-4">
+            <BankAccountCard netAmount={data.net_salary} addInfo={`Luong ${range.from} - ${range.to}`} />
             <section className="rounded-lg bg-white dark:bg-plum-800 border border-cream-200 dark:border-plum-700 shadow-soft overflow-hidden">
               <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-cream-200 dark:border-plum-700">
                 <div>
@@ -390,6 +393,7 @@ export default function StaffPayrollPage() {
                 </ul>
               )}
             </section>
+            </div>
           </div>
         </>
       )}

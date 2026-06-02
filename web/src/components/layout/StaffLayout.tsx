@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Clock, Wallet, LogOut, Menu, X, ExternalLink } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { Logo } from "@/components/ui/Logo";
 import { cn } from "@/lib/cn";
 
@@ -111,7 +112,10 @@ export function StaffLayout() {
             <p className="hidden lg:block script text-2xl text-blush-500 dark:text-blush-300">
               {isLeader ? "~ Trưởng nhóm ~" : "~ Nhân viên ~"}
             </p>
-            <ThemeToggle />
+            <div className="flex items-center gap-1">
+              <NotificationBell />
+              <ThemeToggle />
+            </div>
           </div>
         </header>
 

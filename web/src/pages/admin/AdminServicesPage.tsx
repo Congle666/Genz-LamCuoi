@@ -4,16 +4,17 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
-import { Edit, Plus, Search, Trash2 } from "lucide-react";
+import { Edit, Plus, Search, Trash2, Image as ImageIcon, Upload, Loader2 } from "lucide-react";
 import { servicesApi } from "@/api/endpoints";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { Spinner } from "@/components/ui/Spinner";
-import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { formatDate, formatVND } from "@/lib/format";
+import { categoryColor } from "@/lib/categoryColor";
+import { cn } from "@/lib/cn";
 import type { Service } from "@/types/api";
 
 const serviceSchema = z.object({
@@ -22,10 +23,7 @@ const serviceSchema = z.object({
   price: z.number().positive("Giá phải > 0"),
   category: z.string().min(1, "Vui lòng nhập danh mục").max(50),
   provider: z.string().max(100).optional(),
-  image_url: z
-    .string()
-    .optional()
-    .refine((v) => !v || /^https?:\/\//.test(v), "URL ảnh phải bắt đầu bằng http:// hoặc https://"),
+  image_url: z.string().optional(), // ảnh upload từ máy (path /api/uploads/...) hoặc URL cũ
 });
 type ServiceForm = z.infer<typeof serviceSchema>;
 
@@ -36,6 +34,8 @@ export default function AdminServicesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Service | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Service | null>(null);
+  const [preview, setPreview] = useState<string>("");
+  const [uploading, setUploading] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ["admin-services", page, search],
@@ -46,12 +46,14 @@ export default function AdminServicesPage() {
 
   const openCreate = () => {
     setEditing(null);
+    setPreview("");
     form.reset({ name: "", description: "", price: 0, category: "", provider: "", image_url: "" });
     setModalOpen(true);
   };
 
   const openEdit = (svc: Service) => {
     setEditing(svc);
+    setPreview(svc.image_url || "");
     form.reset({
       name: svc.name,
       description: svc.description,
@@ -61,6 +63,21 @@ export default function AdminServicesPage() {
       image_url: svc.image_url,
     });
     setModalOpen(true);
+  };
+
+  const onPickImage = async (file?: File) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const { url } = await servicesApi.uploadImage(file);
+      form.setValue("image_url", url);
+      setPreview(url);
+      toast.success("Đã tải ảnh lên");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
   };
 
   const saveMutation = useMutation({
@@ -133,6 +150,7 @@ export default function AdminServicesPage() {
               <table className="w-full text-sm">
                 <thead className="text-left text-xs uppercase tracking-wider text-ink-500 dark:text-cream-200/60 bg-cream-50 dark:bg-plum-900/40">
                   <tr>
+                    <th className="px-4 py-3 font-semibold w-16">Ảnh</th>
                     <th className="px-4 py-3 font-semibold">Tên dịch vụ</th>
                     <th className="px-4 py-3 font-semibold">Danh mục</th>
                     <th className="px-4 py-3 text-right font-semibold">Giá</th>
@@ -144,12 +162,24 @@ export default function AdminServicesPage() {
                 <tbody className="divide-y divide-cream-200 dark:divide-plum-700">
                   {data.data.map((s) => (
                     <tr key={s.id} className="hover:bg-cream-50 dark:hover:bg-plum-700/30 transition-colors">
-                      <td className="px-4 py-3 font-medium text-ink-900 dark:text-cream-100 max-w-xs truncate">{s.name}</td>
-                      <td className="px-4 py-3"><Badge tone="gray">{s.category}</Badge></td>
-                      <td className="px-4 py-3 text-right font-bold text-gold-600 dark:text-gold-300">{formatVND(s.price)}</td>
-                      <td className="px-4 py-3 text-ink-600 dark:text-cream-200/80">{s.provider || "—"}</td>
-                      <td className="px-4 py-3 text-ink-500 dark:text-cream-200/60">{formatDate(s.created_at)}</td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-2.5">
+                        <Thumb url={s.image_url} />
+                      </td>
+                      <td className="px-4 py-2.5 max-w-[260px]">
+                        <p className="font-semibold text-ink-900 dark:text-cream-100 truncate">{s.name}</p>
+                        {s.description && (
+                          <p className="text-xs text-ink-500 dark:text-cream-200/60 truncate">{s.description}</p>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", categoryColor(s.category))}>
+                          {s.category || "—"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-bold text-gold-600 dark:text-gold-300 whitespace-nowrap">{formatVND(s.price)}</td>
+                      <td className="px-4 py-2.5 text-ink-600 dark:text-cream-200/80">{s.provider || "—"}</td>
+                      <td className="px-4 py-2.5 text-ink-500 dark:text-cream-200/60 whitespace-nowrap">{formatDate(s.created_at)}</td>
+                      <td className="px-4 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1">
                           <button
                             onClick={() => openEdit(s)}
@@ -235,12 +265,26 @@ export default function AdminServicesPage() {
             error={form.formState.errors.provider?.message}
             {...form.register("provider")}
           />
-          <Input
-            label="URL ảnh"
-            placeholder="https://example.com/image.jpg"
-            error={form.formState.errors.image_url?.message}
-            {...form.register("image_url")}
-          />
+          <div>
+            <span className="text-sm font-medium text-ink-700 dark:text-cream-200">Ảnh dịch vụ</span>
+            <div className="mt-1.5 flex items-center gap-4">
+              <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-cream-200 dark:border-plum-700 bg-cream-50 dark:bg-plum-900 flex items-center justify-center">
+                {preview ? (
+                  <img src={preview} alt="" className="h-full w-full object-cover" onError={(e) => ((e.target as HTMLImageElement).style.opacity = "0.25")} />
+                ) : (
+                  <ImageIcon className="h-7 w-7 text-ink-300 dark:text-cream-200/40" />
+                )}
+              </div>
+              <div>
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-cream-300 dark:border-plum-600 px-3 py-2 text-sm font-medium text-ink-700 dark:text-cream-200 hover:bg-cream-100 dark:hover:bg-plum-700">
+                  {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                  {preview ? "Đổi ảnh" : "Tải ảnh từ máy"}
+                  <input type="file" accept="image/*" className="hidden" disabled={uploading} onChange={(e) => onPickImage(e.target.files?.[0])} />
+                </label>
+                <p className="mt-1.5 text-xs text-ink-500 dark:text-cream-200/60">JPG/PNG/WEBP/GIF, tối đa 5MB.</p>
+              </div>
+            </div>
+          </div>
         </form>
       </Modal>
 
@@ -271,5 +315,28 @@ export default function AdminServicesPage() {
         </p>
       </Modal>
     </div>
+  );
+}
+
+function Thumb({ url }: { url: string }) {
+  if (!url) {
+    return (
+      <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-cream-100 text-ink-300 dark:bg-plum-900 dark:text-cream-200/40">
+        <ImageIcon className="h-5 w-5" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      className="h-12 w-12 rounded-lg object-cover bg-cream-100 dark:bg-plum-900"
+      onError={(e) => {
+        const t = e.target as HTMLImageElement;
+        t.onerror = null;
+        t.style.opacity = "0.25";
+      }}
+    />
   );
 }

@@ -19,20 +19,21 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { Logo } from "@/components/ui/Logo";
 import { cn } from "@/lib/cn";
 
 const navItems = [
   { to: "/admin", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { to: "/admin/services", label: "Dich vu", icon: Package },
-  { to: "/admin/users", label: "Nguoi dung", icon: Users },
-  { to: "/admin/projects", label: "Du an", icon: FolderKanban },
-  { to: "/admin/reviews", label: "Danh gia", icon: Star },
-  { to: "/admin/staff", label: "Nhan vien", icon: UserRound },
-  { to: "/admin/team-leaders", label: "Team Leader", icon: Crown },
-  { to: "/admin/attendance", label: "Duyet cong", icon: ShieldCheck },
-  { to: "/admin/payroll", label: "Kiem luong", icon: Wallet },
-  { to: "/admin/teams", label: "Thiet lap HR", icon: Briefcase },
+  { to: "/admin/services", label: "Dịch vụ", icon: Package },
+  { to: "/admin/users", label: "Người dùng", icon: Users },
+  { to: "/admin/projects", label: "Dự án", icon: FolderKanban },
+  { to: "/admin/reviews", label: "Đánh giá", icon: Star },
+  { to: "/admin/staff", label: "Nhân viên", icon: UserRound },
+  { to: "/admin/team-leaders", label: "Trưởng nhóm", icon: Crown },
+  { to: "/admin/attendance", label: "Duyệt công", icon: ShieldCheck },
+  { to: "/admin/payroll", label: "Kiểm lương", icon: Wallet },
+  { to: "/admin/teams", label: "Thiết lập HR", icon: Briefcase },
 ];
 
 export function AdminLayout() {
@@ -67,7 +68,7 @@ export function AdminLayout() {
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           <p className="px-3 pt-2 pb-1 text-[10px] uppercase tracking-widest text-ink-400 dark:text-cream-200/40 font-semibold">
-            Quan tri
+            Quản trị
           </p>
           {navItems.map((item) => (
             <NavLink
@@ -92,14 +93,14 @@ export function AdminLayout() {
 
           <div className="pt-6">
             <p className="px-3 pt-2 pb-1 text-[10px] uppercase tracking-widest text-ink-400 dark:text-cream-200/40 font-semibold">
-              Khac
+              Khác
             </p>
             <Link
               to="/"
               className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-ink-700 dark:text-cream-200 hover:bg-cream-100 dark:hover:bg-plum-700 transition-colors"
             >
               <ExternalLink className="h-5 w-5" />
-              <span>Ve trang chinh</span>
+              <span>Về trang chính</span>
             </Link>
           </div>
         </nav>
@@ -116,7 +117,7 @@ export function AdminLayout() {
             <button
               onClick={handleLogout}
               className="p-2 rounded-md text-ink-500 dark:text-cream-200/60 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 transition-colors"
-              aria-label="Dang xuat"
+              aria-label="Đăng xuất"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -137,17 +138,18 @@ export function AdminLayout() {
             <button
               onClick={() => setOpen(true)}
               className="lg:hidden p-2 rounded-md text-ink-700 dark:text-cream-200"
-              aria-label="Mo menu"
+              aria-label="Mở menu"
             >
               <Menu className="h-5 w-5" />
             </button>
             <div className="hidden lg:block">
               <p className="script text-2xl text-blush-500 dark:text-blush-300 leading-none">~ Admin Panel ~</p>
               <p className="text-xs text-ink-500 dark:text-cream-200/60 mt-0.5">
-                Quan tri website, nhan su, cham cong va luong
+                Quản trị website, nhân sự, chấm công và lương
               </p>
             </div>
             <div className="flex items-center gap-2">
+              <NotificationBell />
               <ThemeToggle />
             </div>
           </div>

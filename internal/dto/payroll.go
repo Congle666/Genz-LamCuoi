@@ -113,3 +113,65 @@ type PayrollDayItem struct {
 	Status       string  `json:"status"`
 	TimesheetID  uint    `json:"timesheet_id"`
 }
+
+// ===== BANK ACCOUNT (VietQR) — staff/leader tự quản lý =====
+type BankAccountRequest struct {
+	BankBin         string `json:"bank_bin" binding:"omitempty,min=4,max=10"`
+	BankAccountNo   string `json:"bank_account_no" binding:"omitempty,max=30"`
+	BankAccountName string `json:"bank_account_name" binding:"omitempty,max=100"`
+}
+
+type BankAccountResponse struct {
+	BankBin         string `json:"bank_bin"`
+	BankAccountNo   string `json:"bank_account_no"`
+	BankAccountName string `json:"bank_account_name"`
+}
+
+// MyStaffProfileResponse — hồ sơ lương của chính mình (cho frontend preview HC/OT/lương).
+type MyStaffProfileResponse struct {
+	UserID          uint    `json:"user_id"`
+	TeamID          *uint   `json:"team_id"`
+	HourlyRate      float64 `json:"hourly_rate"`
+	OTMultiplier    float64 `json:"ot_multiplier"`
+	WorkStartHour   int     `json:"work_start_hour"`
+	WorkEndHour     int     `json:"work_end_hour"`
+	BankBin         string  `json:"bank_bin"`
+	BankAccountNo   string  `json:"bank_account_no"`
+	BankAccountName string  `json:"bank_account_name"`
+}
+
+// ===== PAYOUT (đánh dấu đã trả lương) =====
+type PayoutCreateRequest struct {
+	UserID     uint   `json:"user_id" binding:"required"`
+	PeriodType string `json:"period_type" binding:"required,oneof=week month"`
+	PeriodFrom string `json:"period_from" binding:"required"` // YYYY-MM-DD
+	PeriodTo   string `json:"period_to" binding:"required"`   // YYYY-MM-DD
+	Note       string `json:"note" binding:"omitempty,max=500"`
+}
+
+// PayrollOverviewItem — 1 dòng trong bảng tổng quát của admin (1 nhân viên / kỳ).
+type PayrollOverviewItem struct {
+	UserID            uint    `json:"user_id"`
+	UserName          string  `json:"user_name"`
+	UserEmail         string  `json:"user_email"`
+	Role              string  `json:"role"`
+	TeamName          string  `json:"team_name"`
+	HourlyRate        float64 `json:"hourly_rate"`
+	OTMultiplier      float64 `json:"ot_multiplier"`
+	TotalRegularHours float64 `json:"total_regular_hours"`
+	TotalOTHours      float64 `json:"total_ot_hours"`
+	GrossSalary       float64 `json:"gross_salary"`
+	TotalIncome       float64 `json:"total_income"`
+	TotalExpense      float64 `json:"total_expense"`
+	NetSalary         float64 `json:"net_salary"`
+	ApprovedCount     int     `json:"approved_count"`
+	PendingCount      int     `json:"pending_count"`
+	// Thông tin nhận lương
+	BankBin         string `json:"bank_bin"`
+	BankAccountNo   string `json:"bank_account_no"`
+	BankAccountName string `json:"bank_account_name"`
+	// Trạng thái trả lương kỳ này
+	Paid     bool   `json:"paid"`
+	PayoutID uint   `json:"payout_id,omitempty"`
+	PaidAt   string `json:"paid_at,omitempty"`
+}

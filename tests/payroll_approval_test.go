@@ -96,7 +96,8 @@ func TestLeaderInviteAndAdminVerifiedTimesheetFlow(t *testing.T) {
 	require.Equal(t, models.TimesheetStatusLeaderApproved, sheet.Status)
 	require.Equal(t, float64(2), sheet.HoursOT)
 
-	summaryRec := doJSON("GET", "/api/payroll/summary?user_id="+strconv.FormatUint(uint64(staffID), 10), nil, adminToken)
+	summaryQuery := "/api/payroll/summary?user_id=" + strconv.FormatUint(uint64(staffID), 10) + "&from=2026-05-01&to=2026-05-31"
+	summaryRec := doJSON("GET", summaryQuery, nil, adminToken)
 	require.Equal(t, http.StatusOK, summaryRec.Code, "body=%s", summaryRec.Body.String())
 	var summary struct {
 		ApprovedCount int     `json:"approved_count"`
@@ -117,7 +118,7 @@ func TestLeaderInviteAndAdminVerifiedTimesheetFlow(t *testing.T) {
 	require.Equal(t, adminID, *sheet.ApprovedByUserID)
 	require.Equal(t, float64(2), sheet.HoursOT)
 
-	summaryRec = doJSON("GET", "/api/payroll/summary?user_id="+strconv.FormatUint(uint64(staffID), 10), nil, adminToken)
+	summaryRec = doJSON("GET", summaryQuery, nil, adminToken)
 	require.Equal(t, http.StatusOK, summaryRec.Code, "body=%s", summaryRec.Body.String())
 	e = parseEnvelope(t, summaryRec)
 	require.NoError(t, json.Unmarshal(e.Data, &summary))

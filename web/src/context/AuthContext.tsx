@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { TOKEN_KEY } from "@/api/client";
+import { getToken, setToken, clearToken } from "@/api/client";
 import { authApi, usersApi } from "@/api/endpoints";
 import type { User } from "@/types/api";
 
@@ -8,7 +8,8 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isAdmin: boolean;
   isLoading: boolean;
-  login: (email: string, password: string, inviteToken?: string) => Promise<User>;
+  login: (email: string, password: string, inviteToken?: string, remember?: boolean) => Promise<User>;
+  loginWithGoogle: (credential: string, inviteToken?: string) => Promise<User>;
   register: (body: {
     email: string;
     password: string;
@@ -25,10 +26,10 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(!!localStorage.getItem(TOKEN_KEY));
+  const [isLoading, setIsLoading] = useState<boolean>(!!getToken());
 
   const refresh = useCallback(async () => {
-    if (!localStorage.getItem(TOKEN_KEY)) {
+    if (!getToken()) {
       setUser(null);
       setIsLoading(false);
       return;
@@ -37,7 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const me = await usersApi.getProfile();
       setUser(me);
     } catch {
-      localStorage.removeItem(TOKEN_KEY);
+      clearToken();
       setUser(null);
     } finally {
       setIsLoading(false);
@@ -50,9 +51,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string, inviteToken?: string) => {
+  const login = useCallback(async (email: string, password: string, inviteToken?: string, remember = true) => {
     const { token, user } = await authApi.login({ email, password, invite_token: inviteToken });
-    localStorage.setItem(TOKEN_KEY, token);
+    setToken(token, remember);
+    setUser(user);
+    return user;
+  }, []);
+
+  const loginWithGoogle = useCallback(async (credential: string, inviteToken?: string) => {
+    const { token, user } = await authApi.google({ credential, invite_token: inviteToken });
+    setToken(token, true);
     setUser(user);
     return user;
   }, []);
@@ -60,7 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(
     async (body: { email: string; password: string; name: string; phone?: string; address?: string; invite_token?: string }) => {
       const { token, user } = await authApi.register(body);
-      localStorage.setItem(TOKEN_KEY, token);
+      setToken(token, true);
       setUser(user);
       return user;
     },
@@ -73,7 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Server-side logout là no-op; bỏ qua lỗi mạng.
     }
-    localStorage.removeItem(TOKEN_KEY);
+    clearToken();
     setUser(null);
   }, []);
 
@@ -84,11 +92,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAdmin: user?.role === "admin",
       isLoading,
       login,
+      loginWithGoogle,
       register,
       logout,
       refresh,
     }),
-    [user, isLoading, login, register, logout, refresh]
+    [user, isLoading, login, loginWithGoogle, register, logout, refresh]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

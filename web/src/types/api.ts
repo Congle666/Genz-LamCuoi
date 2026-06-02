@@ -177,11 +177,48 @@ export interface StaffProfile {
   ot_multiplier: number;
   work_start_hour: number;
   work_end_hour: number;
+  bank_bin: string;
+  bank_account_no: string;
+  bank_account_name: string;
   joined_at: string;
   created_at: string;
   updated_at: string;
   user?: User;
   team?: Team | null;
+}
+
+export interface BankAccount {
+  bank_bin: string;
+  bank_account_no: string;
+  bank_account_name: string;
+}
+
+export interface AppNotification {
+  id: number;
+  type: string;
+  title: string;
+  message: string;
+  link: string;
+  ref_id?: number;
+  read: boolean;
+  created_at: string;
+}
+
+export interface NotificationList {
+  items: AppNotification[];
+  unread_count: number;
+}
+
+export interface MyStaffProfile {
+  user_id: number;
+  team_id: number | null;
+  hourly_rate: number;
+  ot_multiplier: number;
+  work_start_hour: number;
+  work_end_hour: number;
+  bank_bin: string;
+  bank_account_no: string;
+  bank_account_name: string;
 }
 
 export interface StaffInvite {
@@ -271,4 +308,58 @@ export interface PayrollDayItem {
   salary: number;
   status: TimesheetStatus;
   timesheet_id: number;
+}
+
+export type PeriodType = "week" | "month";
+
+export interface PayrollOverviewItem {
+  user_id: number;
+  user_name: string;
+  user_email: string;
+  role: Role;
+  team_name: string;
+  hourly_rate: number;
+  ot_multiplier: number;
+  total_regular_hours: number;
+  total_ot_hours: number;
+  gross_salary: number;
+  total_income: number;
+  total_expense: number;
+  net_salary: number;
+  approved_count: number;
+  pending_count: number;
+  bank_bin: string;
+  bank_account_no: string;
+  bank_account_name: string;
+  paid: boolean;
+  payout_id?: number;
+  paid_at?: string;
+}
+
+export interface PayrollOverview {
+  period_type: PeriodType;
+  period_from: string;
+  period_to: string;
+  items: PayrollOverviewItem[];
+}
+
+export interface Payout {
+  id: number;
+  user_id: number;
+  period_type: PeriodType;
+  period_from: string;
+  period_to: string;
+  gross_salary: number;
+  total_income: number;
+  total_expense: number;
+  net_salary: number;
+  bank_bin: string;
+  bank_account_no: string;
+  bank_account_name: string;
+  note: string;
+  paid_by_user_id?: number;
+  paid_at: string;
+  created_at: string;
+  user?: User;
+  paid_by?: User | null;
 }

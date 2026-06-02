@@ -127,9 +127,9 @@ export default function AdminDashboardPage() {
 
       {/* Secondary stats — services + reviews + favorites */}
       <div className="grid grid-cols-3 gap-4">
-        <MiniStat icon={<Package className="h-4 w-4" />} label="Dịch vụ" value={overview?.total_services ?? 0} />
-        <MiniStat icon={<Star className="h-4 w-4" />} label="Đánh giá" value={overview?.total_reviews ?? 0} />
-        <MiniStat icon={<Star className="h-4 w-4" />} label="Yêu thích" value={overview?.total_favorites ?? 0} />
+        <MiniStat icon={<Package className="h-4 w-4" />} label="Dịch vụ" value={overview?.total_services ?? 0} accent="blush" />
+        <MiniStat icon={<Star className="h-4 w-4" />} label="Đánh giá" value={overview?.total_reviews ?? 0} accent="gold" />
+        <MiniStat icon={<Star className="h-4 w-4" />} label="Yêu thích" value={overview?.total_favorites ?? 0} accent="sage" />
       </div>
 
       {/* Revenue chart */}
@@ -295,10 +295,15 @@ function StatCard({ icon, label, value, hint, trend, accent }: StatCardProps) {
   );
 }
 
-function MiniStat({ icon, label, value }: { icon: React.ReactNode; label: string; value: number }) {
+function MiniStat({ icon, label, value, accent = "blush" }: { icon: React.ReactNode; label: string; value: number; accent?: "blush" | "gold" | "sage" }) {
+  const chip = {
+    blush: "bg-blush-100 dark:bg-blush-900/30 text-blush-600 dark:text-blush-300",
+    gold: "bg-gold-100 dark:bg-gold-900/30 text-gold-600 dark:text-gold-300",
+    sage: "bg-sage-100 dark:bg-sage-900/30 text-sage-600 dark:text-sage-300",
+  }[accent];
   return (
     <div className="flex items-center gap-3 p-4 rounded-2xl bg-white dark:bg-plum-800 border border-cream-200 dark:border-plum-700">
-      <span className="text-blush-500">{icon}</span>
+      <span className={`flex h-9 w-9 items-center justify-center rounded-lg ${chip}`}>{icon}</span>
       <div>
         <p className="text-xs text-ink-500 dark:text-cream-200/60">{label}</p>
         <p className="font-display font-bold text-lg text-ink-900 dark:text-cream-100">{value.toLocaleString("vi-VN")}</p>

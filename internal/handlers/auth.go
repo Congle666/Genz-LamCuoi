@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"google.golang.org/api/idtoken"
 	"gorm.io/gorm"
 
 	"github.com/genz/lamcuoi/internal/config"
@@ -109,6 +112,101 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 	utils.OK(c, gin.H{"token": token, "user": user})
+}
+
+// POST /api/auth/google — đăng nhập bằng Google (verify ID token từ Google Identity Services).
+// Tìm user theo email; chưa có thì tạo mới (password ngẫu nhiên, role user).
+func (h *AuthHandler) GoogleLogin(c *gin.Context) {
+	if h.Cfg.GoogleClientID == "" {
+		utils.InternalError(c, "google login chưa được cấu hình (thiếu GOOGLE_CLIENT_ID)")
+		return
+	}
+
+	var req struct {
+		Credential  string `json:"credential" binding:"required"`
+		InviteToken string `json:"invite_token"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.ValidationError(c, err.Error())
+		return
+	}
+
+	payload, err := idtoken.Validate(c.Request.Context(), req.Credential, h.Cfg.GoogleClientID)
+	if err != nil {
+		utils.Unauthorized(c, "google token không hợp lệ")
+		return
+	}
+	// idtoken.Validate kiểm audience + chữ ký nhưng KHÔNG kiểm issuer → check thủ công.
+	if iss, _ := payload.Claims["iss"].(string); iss != "accounts.google.com" && iss != "https://accounts.google.com" {
+		utils.Unauthorized(c, "google token không hợp lệ")
+		return
+	}
+
+	email, _ := payload.Claims["email"].(string)
+	name, _ := payload.Claims["name"].(string)
+	emailVerified, _ := payload.Claims["email_verified"].(bool)
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" || !emailVerified {
+		utils.Unauthorized(c, "email google chưa xác thực")
+		return
+	}
+
+	var user models.User
+	err = h.DB.Where("email = ?", email).First(&user).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		// User mới: tạo + áp invite trong 1 transaction (tránh user "mồ côi" nếu invite lỗi).
+		if strings.TrimSpace(name) == "" {
+			name = email
+		}
+		user = models.User{
+			Email:    email,
+			Password: randomPassword(), // user Google không dùng password (đặt ngẫu nhiên)
+			Name:     strings.TrimSpace(name),
+			Role:     models.RoleUser,
+		}
+		txErr := h.DB.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(&user).Error; err != nil {
+				return err
+			}
+			if strings.TrimSpace(req.InviteToken) != "" {
+				return applyStaffInviteTx(tx, &user, req.InviteToken)
+			}
+			return nil
+		})
+		if txErr != nil {
+			if writeStaffInviteError(c, txErr) {
+				return
+			}
+			utils.InternalError(c, "could not create user")
+			return
+		}
+	case err != nil:
+		utils.InternalError(c, "database error")
+		return
+	default:
+		// User đã tồn tại: áp invite nếu có.
+		if strings.TrimSpace(req.InviteToken) != "" {
+			if err := applyStaffInvite(h.DB, &user, req.InviteToken); err != nil {
+				writeStaffInviteError(c, err)
+				return
+			}
+		}
+	}
+
+	token, err := utils.GenerateToken(h.Cfg, user.ID, user.Email, user.Role)
+	if err != nil {
+		utils.InternalError(c, "could not issue token")
+		return
+	}
+	utils.OK(c, gin.H{"token": token, "user": user})
+}
+
+// randomPassword sinh chuỗi ngẫu nhiên (sẽ được bcrypt-hash ở BeforeCreate).
+func randomPassword() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 func (h *AuthHandler) Logout(c *gin.Context) {

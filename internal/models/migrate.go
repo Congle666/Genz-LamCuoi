@@ -17,5 +17,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&StaffInviteRedemption{},
 		&Timesheet{},
 		&ExpenseNote{},
+		&Payout{},
+		&Notification{},
 	)
 }

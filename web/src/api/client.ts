@@ -3,6 +3,20 @@ import type { ApiEnvelope } from "@/types/api";
 
 export const TOKEN_KEY = "genz_token";
 
+// Token lưu ở localStorage (remember) hoặc sessionStorage (phiên hiện tại).
+export function setToken(token: string, remember = true): void {
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
+  (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, token);
+}
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY);
+}
+export function clearToken(): void {
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
+}
+
 export const api = axios.create({
   baseURL: "/api",
   headers: {
@@ -12,7 +26,7 @@ export const api = axios.create({
 
 // Inject JWT vào mọi request nếu có.
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_KEY);
+  const token = getToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -27,8 +41,8 @@ api.interceptors.response.use(
     const message = data?.error || data?.message || error.message || "Đã có lỗi xảy ra";
 
     // Auto-logout nếu 401 — token expired/invalid.
-    if (error.response?.status === 401 && localStorage.getItem(TOKEN_KEY)) {
-      localStorage.removeItem(TOKEN_KEY);
+    if (error.response?.status === 401 && getToken()) {
+      clearToken();
       // Avoid loop: chỉ reload khi không ở trang auth.
       const path = window.location.pathname;
       if (!path.startsWith("/login") && !path.startsWith("/register")) {

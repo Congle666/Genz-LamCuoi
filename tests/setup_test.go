@@ -45,6 +45,7 @@ func TestMain(m *testing.M) {
 	ensureEnv("JWT_SECRET", "test-secret-key-do-not-use-in-prod-32-chars-padding")
 	ensureEnv("JWT_EXPIRY_HOURS", "24")
 	ensureEnv("CORS_ALLOW_ORIGINS", "*")
+	ensureEnv("GOOGLE_CLIENT_ID", "test-client.apps.googleusercontent.com")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -91,7 +92,7 @@ func ensureEnv(key, fallback string) {
 func resetDB(t *testing.T) {
 	t.Helper()
 	tables := []string{
-		"staff_invite_redemptions", "staff_invites", "expense_notes", "timesheets", "staff_profiles", "teams",
+		"notifications", "payouts", "staff_invite_redemptions", "staff_invites", "expense_notes", "timesheets", "staff_profiles", "teams",
 		"favorites", "reviews", "project_services", "projects", "services", "users",
 	}
 	for _, tbl := range tables {

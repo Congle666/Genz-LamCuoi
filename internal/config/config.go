@@ -22,6 +22,8 @@ type Config struct {
 	JWTExpiryHours int
 
 	CORSAllowOrigins string
+
+	GoogleClientID string // OAuth client ID để verify Google ID token (rỗng = tắt Google login)
 }
 
 func Load() (*Config, error) {
@@ -38,6 +40,7 @@ func Load() (*Config, error) {
 		JWTSecret:        getEnv("JWT_SECRET", ""),
 		JWTExpiryHours:   getEnvInt("JWT_EXPIRY_HOURS", 24),
 		CORSAllowOrigins: getEnv("CORS_ALLOW_ORIGINS", "*"),
+		GoogleClientID:   getEnv("GOOGLE_CLIENT_ID", ""),
 	}
 
 	if cfg.DBName == "" {

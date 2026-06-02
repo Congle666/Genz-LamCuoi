@@ -533,10 +533,10 @@ function StaffInviteModal({ open, teams, onClose }: {
               value={teamId}
               onChange={(e) => setTeamId(e.target.value)}
               options={[
-                { value: "", label: "-- Chua gan team --" },
+                { value: "", label: "-- Chưa gán team --" },
                 ...teams.map((t) => ({ value: String(t.id), label: t.name })),
               ]}
-              hint="Neu chon team, nguoi nhan link se thanh leader cua team."
+              hint="Nếu chọn team, người nhận link sẽ thành leader của team."
             />
           )}
         </div>

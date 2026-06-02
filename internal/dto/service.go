@@ -8,7 +8,7 @@ type ServiceCreateRequest struct {
 	Price       float64 `json:"price"       binding:"required,gt=0"`
 	Category    string  `json:"category"    binding:"required,max=50"`
 	Provider    string  `json:"provider"    binding:"omitempty,max=100"`
-	ImageURL    string  `json:"image_url"   binding:"omitempty,url,max=500"`
+	ImageURL    string  `json:"image_url"   binding:"omitempty,max=500"` // URL hoặc path /api/uploads/...
 }
 
 type ServiceUpdateRequest struct {
@@ -17,7 +17,7 @@ type ServiceUpdateRequest struct {
 	Price       float64 `json:"price"       binding:"required,gt=0"`
 	Category    string  `json:"category"    binding:"required,max=50"`
 	Provider    string  `json:"provider"    binding:"omitempty,max=100"`
-	ImageURL    string  `json:"image_url"   binding:"omitempty,url,max=500"`
+	ImageURL    string  `json:"image_url"   binding:"omitempty,max=500"` // URL hoặc path /api/uploads/...
 }
 
 type ServiceFilter struct {
